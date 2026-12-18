@@ -1,0 +1,44 @@
+sitemap house label="Охоронна система будинку" {
+    Frame label="Керування та безпека" {
+        Switch item=Security_Mode mappings=[ARMED="Охорона", DISARMED="Вдома"]
+        Switch item=Night_Simulation
+        Switch item=Siren
+        Switch item=Yard_Light
+        Text item=Door_Lock
+    }
+
+    Frame label="Сенсори периметра та будинку" {
+        Text item=Door_Sensor
+        Text item=Window_1
+        Text item=Smoke_Detector
+        Text item=Motion_Yard
+    }
+
+    Frame label="Аналітика частоти спрацювань та аномалії" {
+        Text item=Sensor_Freq_Clean
+        Text item=Sensor_Freq_Min_1h
+        Text item=Sensor_Freq_Avg_1h
+        Text item=Sensor_Freq_Max_1h
+        Text item=Data_Quality_Status
+        Text item=Sensor_Freq_Last_Rejected
+        Text item=Filtered_Invalid_Count
+        Switch item=Anomaly_Alert
+        Text item=Anomaly_Status valuecolor=[Anomaly_Alert==ON="red", "green"]
+        Text item=Anomaly_ZScore
+        Text item=Anomaly_Rolling_Mean
+    }
+
+    Frame label="Графіки: сирі дані та агрегати" {
+        Chart item=Sensor_Freq_Clean period=h refresh=10000 legend=true
+        Chart item=gFreqAggregates period=h refresh=10000 legend=true
+    }
+
+    Frame label="Мобільний об'єкт та геозона" {
+        Text item=Car_Tracker_Status valuecolor=[Car_Tracker_Status=="online"="green", Car_Tracker_Status=="offline"="red", "gray"]
+        Text item=Car_Geofence_State valuecolor=[Car_Geofence_State=="У геозоні"="green", "orange"]
+        Text item=Car_Distance_Meters
+        Text item=Car_Speed
+        Text item=Car_Location
+        Mapview item=Car_Location height=8
+    }
+}

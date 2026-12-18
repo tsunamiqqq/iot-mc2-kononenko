@@ -1,0 +1,37 @@
+String Security_Mode "Режим охорони [%s]" <shield>
+Switch Night_Simulation "Нічний режим" <moon>
+
+String Door_Sensor "Двері [%s]" <door> { channel="mqtt:topic:mosquitto:door_sensor:state" }
+String Window_1 "Вікно 1 [%s]" <window> { channel="mqtt:topic:mosquitto:window_1:window_1" }
+String Smoke_Detector "Датчик диму [%s]" <smoke> { channel="mqtt:topic:mosquitto:smoke_detector:state" }
+String Keypad_PIN "Введений PIN" <lock> { channel="mqtt:topic:mosquitto:keypad:pin" }
+String Motion_Yard "Рух на подвір'ї [%s]" <motion> { channel="mqtt:topic:mosquitto:motion_yard:state" }
+
+Switch Siren "Сирена" <siren> { channel="mqtt:topic:mosquitto:siren:command" }
+String Door_Lock "Замок [%s]" <lock> { channel="mqtt:topic:mosquitto:lock:command" }
+Switch Yard_Light "Світло на подвір'ї" <light> { channel="mqtt:topic:mosquitto:yard_light:command" }
+
+String Sensor_Freq_Raw_Json "Сирий пакет частоти" { channel="mqtt:topic:mosquitto:security_metrics:raw_json" }
+String Sensor_Metrics_Status "Статус модуля метрик [%s]" { channel="mqtt:topic:mosquitto:security_metrics:status" }
+
+Number Sensor_Freq_Clean "Частота спрацювань [%.1f подій/хв]" <line>
+Group gFreqAggregates "Агрегати частоти за годину"
+Number Sensor_Freq_Min_1h "Мінімум за годину [%.1f подій/хв]" <line> (gFreqAggregates)
+Number Sensor_Freq_Avg_1h "Середнє за годину [%.1f подій/хв]" <line> (gFreqAggregates)
+Number Sensor_Freq_Max_1h "Максимум за годину [%.1f подій/хв]" <line> (gFreqAggregates)
+
+String Data_Quality_Status "Якість даних [%s]" <qualityofservice>
+String Sensor_Freq_Last_Rejected "Останнє відхилене значення [%s]" <error>
+Number Filtered_Invalid_Count "Відфільтровано збоїв [%d]" <error>
+
+Switch Anomaly_Alert "Тривога аномалії" <alarm>
+String Anomaly_Status "Стан аномалій [%s]" <alarm>
+Number Anomaly_ZScore "Z-score [%.2f]" <chart>
+Number Anomaly_Rolling_Mean "Ковзне середнє [%.2f]" <chart>
+Number Anomaly_Rolling_Std "Ковзне σ [%.2f]" <chart>
+
+Location Car_Location "Позиція авто [%s]" <movecontrol> { channel="mqtt:topic:mosquitto:car_tracker:location" }
+Number Car_Speed "Швидкість авто [%.1f км/год]" <motion> { channel="mqtt:topic:mosquitto:car_tracker:speed" }
+String Car_Tracker_Status "Зв'язок з трекером [%s]" <network> { channel="mqtt:topic:mosquitto:car_tracker:status" }
+Number Car_Distance_Meters "Відстань до будинку [%.0f м]" <zoom>
+String Car_Geofence_State "Геозона будинку [%s]" <presence>

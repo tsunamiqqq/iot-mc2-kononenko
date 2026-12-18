@@ -1,0 +1,7 @@
+Bridge mqtt:broker:mosquitto "Mosquitto Broker" [
+    host="${MQTT_BROKER_HOST}",
+    port=${MQTT_PORT},
+    secure=false,
+    username="${MQTT_OPENHAB_USER}",
+    password="${MQTT_OPENHAB_PASSWORD}"
+]

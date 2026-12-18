@@ -1,0 +1,25 @@
+# Secrets & environment
+.env
+.env.local
+VIDEO_SCRIPT.md
+
+# OS & Python artifacts
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Generated runtime secrets & certificates
+mosquitto/config/pwfile
+mosquitto/data/
+mosquitto/log/
+openhab/userdata/
+openhab/addons/
+openhab/conf/things/broker.things
+certs/*.key
+certs/*.srl
+certs/*.csr
+certs/*.crt

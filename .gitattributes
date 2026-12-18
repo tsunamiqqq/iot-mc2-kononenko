@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.cfg text eol=lf
+*.things text eol=lf
+*.items text eol=lf
+*.rules text eol=lf
+*.persist text eol=lf
+*.sitemap text eol=lf

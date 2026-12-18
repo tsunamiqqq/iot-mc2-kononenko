@@ -1,0 +1,80 @@
+services:
+  cert_init:
+    build:
+      context: ./simulator
+    container_name: iot_cert_init
+    command: ["/bin/sh", "/certs/generate.sh"]
+    volumes:
+      - ./certs:/certs
+    restart: "no"
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: mqtt_broker
+    depends_on:
+      cert_init:
+        condition: service_completed_successfully
+    entrypoint: ["/bin/sh", "/mosquitto/entrypoint.sh"]
+    command: ["mosquitto", "-c", "/mosquitto/config/mosquitto.conf"]
+    env_file:
+      - .env
+    ports:
+      - "${MQTT_PORT:-1883}:1883"
+      - "${MQTT_TLS_PORT:-8883}:8883"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/entrypoint.sh:/mosquitto/entrypoint.sh:ro
+      - ./certs:/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_pub -h localhost -p 1883 -u \"$$MQTT_ADMIN_USER\" -P \"$$MQTT_ADMIN_PASSWORD\" -t house/healthcheck -n >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  openhab:
+    image: openhab/openhab:4.3.11
+    container_name: openhab_server
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    user: "root"
+    entrypoint: ["/bin/sh", "/openhab/entrypoint.sh"]
+    env_file:
+      - .env
+    environment:
+      CRYPTO_POLICY: unlimited
+      TZ: ${TZ:-Europe/Kyiv}
+    ports:
+      - "8080:8080"
+      - "8443:8443"
+    volumes:
+      - ./openhab/entrypoint.sh:/openhab/entrypoint.sh:ro
+      - ./openhab/conf:/openhab/conf
+      - openhab_userdata:/openhab/userdata
+      - openhab_addons:/openhab/addons
+    restart: unless-stopped
+
+  simulator:
+    build:
+      context: ./simulator
+    container_name: iot_simulator
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      MQTT_BROKER_HOST: mqtt_broker
+      MQTT_TLS_PORT: 8883
+      CA_CERT_PATH: /certs/ca.crt
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./simulator:/app
+      - ./certs:/certs:ro
+    command: ["python", "runner.py"]
+    restart: unless-stopped
+
+volumes:
+  openhab_userdata:
+  openhab_addons:

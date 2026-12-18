@@ -1,0 +1,364 @@
+import java.util.ArrayList
+import java.util.List
+import java.util.Locale
+import java.util.concurrent.locks.ReentrantLock
+
+var Timer alarmTimer = null
+var Timer lightTimer = null
+var Timer dataGapTimer = null
+
+val ReentrantLock analyticsLock = new ReentrantLock()
+val List<Double> freqWindow = new ArrayList<Double>()
+val int WINDOW_SIZE = 20
+val int MIN_SAMPLES = 5
+val double Z_THRESHOLD = 3.0
+val double MIN_STD = 0.5
+val double MIN_VALID_FREQ = 0.0
+val double MAX_VALID_FREQ = 120.0
+
+val PointType HOME_LOCATION = new PointType("50.448800,30.457200")
+val double GEOFENCE_RADIUS_M = 200.0
+var Boolean wasInGeofence = null
+
+var int invalidCount = 0
+var boolean anomalyNotified = false
+
+rule "System Startup Initialization"
+when
+    System started
+then
+    if (Security_Mode.state == NULL || Security_Mode.state == UNDEF) {
+        Security_Mode.postUpdate("DISARMED")
+    }
+    if (Night_Simulation.state == NULL || Night_Simulation.state == UNDEF) {
+        Night_Simulation.postUpdate(OFF)
+    }
+    if (Anomaly_Alert.state == NULL || Anomaly_Alert.state == UNDEF) {
+        Anomaly_Alert.postUpdate(OFF)
+    }
+    if (Anomaly_Status.state == NULL || Anomaly_Status.state == UNDEF) {
+        Anomaly_Status.postUpdate("Норма")
+    }
+    if (Data_Quality_Status.state == NULL || Data_Quality_Status.state == UNDEF) {
+        Data_Quality_Status.postUpdate("Очікування телеметрії")
+    }
+    if (Filtered_Invalid_Count.state == NULL || Filtered_Invalid_Count.state == UNDEF) {
+        Filtered_Invalid_Count.postUpdate(0)
+    }
+    if (Sensor_Freq_Last_Rejected.state == NULL || Sensor_Freq_Last_Rejected.state == UNDEF) {
+        Sensor_Freq_Last_Rejected.postUpdate("-")
+    }
+    if (Car_Geofence_State.state == NULL || Car_Geofence_State.state == UNDEF) {
+        Car_Geofence_State.postUpdate("Очікування GPS")
+    }
+    if (Car_Tracker_Status.state == NULL || Car_Tracker_Status.state == UNDEF) {
+        Car_Tracker_Status.postUpdate("offline")
+    }
+    logInfo("Security", "Система охорони будинку ініціалізована.")
+end
+
+rule "Keypad PIN entry"
+when
+    Item Keypad_PIN received update
+then
+    if (Keypad_PIN.state.toString == "1234") {
+        Security_Mode.postUpdate("DISARMED")
+        Siren.sendCommand(OFF)
+        if (alarmTimer !== null) {
+            alarmTimer.cancel()
+            alarmTimer = null
+        }
+        logInfo("Security", "Правильний PIN. Систему знято з охорони.")
+    }
+end
+
+rule "Intrusion Detection"
+when
+    Item Door_Sensor changed to "OPEN" or
+    Item Window_1 changed to "OPEN"
+then
+    if (Security_Mode.state.toString == "ARMED") {
+        logInfo("Security", "Проникнення! У вас 10 секунд на введення PIN.")
+        if (alarmTimer !== null) {
+            alarmTimer.cancel()
+        }
+        alarmTimer = createTimer(now.plusSeconds(10), [ |
+            if (Security_Mode.state.toString == "ARMED") {
+                Siren.sendCommand(ON)
+                try {
+                    sendBroadcastNotification("ТРИВОГА: виявлено проникнення в будинок!")
+                } catch (Throwable t) {
+                    logDebug("Cloud", "Notification skipped: " + t.getMessage())
+                }
+            }
+        ])
+    }
+end
+
+rule "Smoke Evacuation"
+when
+    Item Smoke_Detector changed to "ON"
+then
+    Siren.sendCommand(ON)
+    Door_Lock.sendCommand("UNLOCKED")
+    logInfo("Security", "Дим! Сирена увімкнена, замок відчинено.")
+    try {
+        sendBroadcastNotification("ПОЖЕЖНА ТРИВОГА: виявлено дим! Замок дверей розблоковано.")
+    } catch (Throwable t) {
+        logDebug("Cloud", "Notification skipped: " + t.getMessage())
+    }
+end
+
+rule "Yard Motion Light"
+when
+    Item Motion_Yard changed to "ON"
+then
+    val int hour = now.getHour()
+    val boolean isNight = (hour >= 22 || hour < 6 || Night_Simulation.state == ON)
+    if (isNight) {
+        Yard_Light.sendCommand(ON)
+        if (lightTimer !== null) {
+            lightTimer.cancel()
+        }
+        lightTimer = createTimer(now.plusSeconds(10), [ |
+            Yard_Light.sendCommand(OFF)
+        ])
+    }
+end
+
+rule "Telemetry Filter and Anomaly Detection"
+when
+    Item Sensor_Freq_Raw_Json received update
+then
+    val String rawJson = Sensor_Freq_Raw_Json.state.toString
+
+    if (dataGapTimer !== null) {
+        dataGapTimer.cancel()
+    }
+    dataGapTimer = createTimer(now.plusSeconds(45), [ |
+        analyticsLock.lock()
+        try {
+            invalidCount = invalidCount + 1
+            Filtered_Invalid_Count.postUpdate(invalidCount)
+            Data_Quality_Status.postUpdate("ПРОПУСК ДАНИХ")
+            Sensor_Freq_Last_Rejected.postUpdate("TIMEOUT (>45s)")
+            logWarn("Analytics", "Виявлено пропуск телеметрії частоти датчиків.")
+        } finally {
+            analyticsLock.unlock()
+        }
+    ])
+
+    var boolean payloadNight = false
+    if (rawJson.contains("\"night_mode\"")) {
+        val String nightStr = transform("JSONPATH", "$.night_mode", rawJson)
+        if (nightStr !== null && nightStr.equalsIgnoreCase("true")) {
+            payloadNight = true
+        }
+    }
+
+    var String rejectReason = null
+    var String rejectedVal = null
+    var double valNum = 0.0
+
+    if (!rawJson.contains("\"trigger_rate\"")) {
+        rejectReason = "Відхилено: відсутнє поле trigger_rate"
+        rejectedVal = "MISSING_FIELD"
+    } else {
+        val String valStr = transform("JSONPATH", "$.trigger_rate", rawJson)
+        if (valStr === null || valStr.trim.isEmpty || valStr.equalsIgnoreCase("null") || valStr.equalsIgnoreCase("nan")) {
+            rejectReason = "Відхилено: порожнє/null значення"
+            rejectedVal = String.valueOf(valStr)
+        } else {
+            try {
+                valNum = Double.parseDouble(valStr.trim)
+                if (Double.isNaN(valNum) || Double.isInfinite(valNum) || valNum < MIN_VALID_FREQ || valNum > MAX_VALID_FREQ) {
+                    rejectReason = "Відхилено: поза діапазоном [0..120] (" + String.format(Locale.US, "%.1f", valNum) + ")"
+                    rejectedVal = String.format(Locale.US, "%.1f", valNum)
+                }
+            } catch (Exception e) {
+                rejectReason = "Відхилено: нечислове значення"
+                rejectedVal = valStr
+            }
+        }
+    }
+
+    if (rejectReason !== null) {
+        analyticsLock.lock()
+        try {
+            invalidCount = invalidCount + 1
+            Filtered_Invalid_Count.postUpdate(invalidCount)
+            Data_Quality_Status.postUpdate(rejectReason)
+            Sensor_Freq_Last_Rejected.postUpdate(rejectedVal)
+            logWarn("Analytics", rejectReason + " | raw=" + rawJson)
+        } finally {
+            analyticsLock.unlock()
+        }
+        return;
+    }
+
+    Sensor_Freq_Clean.postUpdate(valNum)
+    Data_Quality_Status.postUpdate("OK (" + String.format(Locale.US, "%.1f", valNum) + " подій/хв)")
+
+    analyticsLock.lock()
+    try {
+        if (freqWindow.size() >= MIN_SAMPLES) {
+            var double sum = 0.0
+            for (Double d : freqWindow) {
+                sum = sum + d
+            }
+            val double mean = sum / freqWindow.size()
+
+            var double sqDiffSum = 0.0
+            for (Double d : freqWindow) {
+                val double diff = d - mean
+                sqDiffSum = sqDiffSum + (diff * diff)
+            }
+            val double std = Math.sqrt(sqDiffSum / freqWindow.size())
+            val double effStd = Math.max(std, MIN_STD)
+            val double z = (valNum - mean) / effStd
+
+            Anomaly_Rolling_Mean.postUpdate(mean)
+            Anomaly_Rolling_Std.postUpdate(effStd)
+            Anomaly_ZScore.postUpdate(z)
+
+            val int hour = now.getHour()
+            val boolean isNight = (hour >= 22 || hour < 6 || Night_Simulation.state == ON || payloadNight)
+
+            if (Math.abs(z) > Z_THRESHOLD) {
+                Anomaly_Alert.postUpdate(ON)
+                if (isNight) {
+                    Anomaly_Status.postUpdate("АНОМАЛІЯ ВНОЧІ (Z=" + String.format(Locale.US, "%.2f", z) + " > 3σ)")
+                    if (Security_Mode.state.toString == "ARMED") {
+                        Yard_Light.sendCommand(ON)
+                    }
+                } else {
+                    Anomaly_Status.postUpdate("АНОМАЛІЯ активності (Z=" + String.format(Locale.US, "%.2f", z) + " > 3σ)")
+                }
+                logWarn("Anomaly", "Виявлено статистичну аномалію! Значення=" + valNum + ", mean=" + mean + ", Z=" + z + ", night=" + isNight)
+                if (!anomalyNotified) {
+                    anomalyNotified = true
+                    try {
+                        sendBroadcastNotification("АНОМАЛІЯ БЕЗПЕКИ: нетипова частота датчиків (" + String.format(Locale.US, "%.1f", valNum) + " подій/хв, Z=" + String.format(Locale.US, "%.2f", z) + ")")
+                    } catch (Throwable t) {
+                        logDebug("Cloud", "Notification skipped: " + t.getMessage())
+                    }
+                }
+            } else {
+                freqWindow.add(valNum)
+                if (freqWindow.size() > WINDOW_SIZE) {
+                    freqWindow.remove(0)
+                }
+                Anomaly_Alert.postUpdate(OFF)
+                Anomaly_Status.postUpdate("Норма (Z=" + String.format(Locale.US, "%.2f", z) + ")")
+                anomalyNotified = false
+            }
+        } else {
+            freqWindow.add(valNum)
+            Anomaly_Rolling_Mean.postUpdate(valNum)
+            Anomaly_Rolling_Std.postUpdate(MIN_STD)
+            Anomaly_ZScore.postUpdate(0.0)
+            Anomaly_Alert.postUpdate(OFF)
+            Anomaly_Status.postUpdate("Калібрування (" + freqWindow.size() + "/" + MIN_SAMPLES + ")")
+        }
+    } finally {
+        analyticsLock.unlock()
+    }
+end
+
+rule "Update 1h Persistence Aggregates"
+when
+    Item Sensor_Freq_Clean received update or
+    Time cron "2/10 * * * * ?"
+then
+    if (Sensor_Freq_Clean.state == NULL || Sensor_Freq_Clean.state == UNDEF) {
+        return;
+    }
+    val double currentVal = (Sensor_Freq_Clean.state as Number).doubleValue()
+    val minItem = Sensor_Freq_Clean.minimumSince(now.minusHours(1), "rrd4j")
+    val maxItem = Sensor_Freq_Clean.maximumSince(now.minusHours(1), "rrd4j")
+    val avgVal = Sensor_Freq_Clean.averageSince(now.minusHours(1), "rrd4j")
+
+    if (minItem !== null && minItem.state instanceof Number) {
+        Sensor_Freq_Min_1h.postUpdate((minItem.state as Number).doubleValue())
+    } else {
+        Sensor_Freq_Min_1h.postUpdate(currentVal)
+    }
+
+    if (maxItem !== null && maxItem.state instanceof Number) {
+        Sensor_Freq_Max_1h.postUpdate((maxItem.state as Number).doubleValue())
+    } else {
+        Sensor_Freq_Max_1h.postUpdate(currentVal)
+    }
+
+    if (avgVal !== null && avgVal instanceof Number) {
+        Sensor_Freq_Avg_1h.postUpdate((avgVal as Number).doubleValue())
+    } else {
+        Sensor_Freq_Avg_1h.postUpdate(currentVal)
+    }
+end
+
+rule "Car Geofence Evaluation"
+when
+    Item Car_Location received update
+then
+    if (!(Car_Location.state instanceof PointType)) {
+        return;
+    }
+    val PointType currentLoc = Car_Location.state as PointType
+    val double distMeters = currentLoc.distanceFrom(HOME_LOCATION).doubleValue()
+    Car_Distance_Meters.postUpdate(distMeters)
+
+    val boolean nowInZone = (distMeters <= GEOFENCE_RADIUS_M)
+
+    if (wasInGeofence === null) {
+        wasInGeofence = nowInZone
+        if (nowInZone) {
+            Car_Geofence_State.postUpdate("У геозоні (вдома)")
+        } else {
+            Car_Geofence_State.postUpdate("Поза зоною")
+        }
+        logInfo("Geofence", "Початкова позиція авто: відстань=" + String.format(Locale.US, "%.0f", distMeters) + " м, у зоні=" + nowInZone)
+        return;
+    }
+
+    if (!wasInGeofence && nowInZone) {
+        wasInGeofence = true
+        Car_Geofence_State.postUpdate("У геозоні (вдома)")
+        Yard_Light.sendCommand(ON)
+        logInfo("Geofence", "Авто в'їхало у геозону (" + String.format(Locale.US, "%.0f", distMeters) + " м) - світло на подвір'ї увімкнено.")
+        try {
+            sendBroadcastNotification("Авто власника в'їхало в геозону - увімкнено світло на подвір'ї.")
+        } catch (Throwable t) {
+            logDebug("Cloud", "Notification skipped: " + t.getMessage())
+        }
+    } else if (wasInGeofence && !nowInZone) {
+        wasInGeofence = false
+        Car_Geofence_State.postUpdate("Поза зоною")
+        Security_Mode.sendCommand("ARMED")
+        Yard_Light.sendCommand(OFF)
+        Door_Lock.sendCommand("LOCKED")
+        logInfo("Geofence", "Авто виїхало з геозони (" + String.format(Locale.US, "%.0f", distMeters) + " м) - активовано режим «Охорона».")
+        try {
+            sendBroadcastNotification("Авто власника виїхало з геозони - активовано режим «Охорона».")
+        } catch (Throwable t) {
+            logDebug("Cloud", "Notification skipped: " + t.getMessage())
+        }
+    }
+end
+
+rule "Car Tracker Last Will Status"
+when
+    Item Car_Tracker_Status changed
+then
+    val String st = Car_Tracker_Status.state.toString
+    if (st == "offline" && previousState !== null && previousState.toString == "online") {
+        logWarn("Geofence", "Втрачено зв'язок з GPS-трекером авто!")
+        try {
+            sendBroadcastNotification("УВАГА: GPS-трекер авто не в мережі.")
+        } catch (Throwable t) {
+            logDebug("Cloud", "Notification skipped: " + t.getMessage())
+        }
+    } else if (st == "online") {
+        logInfo("Geofence", "GPS-трекер авто підключено.")
+    }
+end

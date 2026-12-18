@@ -1,0 +1,25 @@
+Strategies {
+    every10Seconds : "0/10 * * * * ?"
+    everyMinute    : "0 * * * * ?"
+    default = everyChange
+}
+
+Items {
+    Sensor_Freq_Clean,
+    Sensor_Freq_Min_1h,
+    Sensor_Freq_Max_1h,
+    Sensor_Freq_Avg_1h,
+    Anomaly_ZScore,
+    Anomaly_Rolling_Mean : strategy = everyChange, every10Seconds, restoreOnStartup
+
+    Car_Distance_Meters,
+    Car_Speed : strategy = everyChange, everyMinute, restoreOnStartup
+
+    Security_Mode,
+    Night_Simulation,
+    Siren,
+    Door_Lock,
+    Yard_Light,
+    Anomaly_Alert,
+    Car_Geofence_State : strategy = everyChange, restoreOnStartup
+}

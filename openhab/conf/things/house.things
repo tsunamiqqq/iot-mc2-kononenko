@@ -1,0 +1,60 @@
+Thing mqtt:topic:mosquitto:door_sensor "Головні двері" (mqtt:broker:mosquitto) {
+    Channels:
+        Type string : state "Стан" [ stateTopic="house/doors/main/telemetry", transformationPattern="JSONPATH:$.value" ]
+        Type string : status "Статус" [ stateTopic="house/doors/main/status" ]
+}
+
+Thing mqtt:topic:mosquitto:window_1 "Вікно 1" (mqtt:broker:mosquitto) {
+    Channels:
+        Type string : window_1 "Вікно 1" [ stateTopic="house/windows/w1/telemetry", transformationPattern="JSONPATH:$.value" ]
+        Type string : status "Статус" [ stateTopic="house/windows/w1/status" ]
+}
+
+Thing mqtt:topic:mosquitto:smoke_detector "Датчик диму" (mqtt:broker:mosquitto) {
+    Channels:
+        Type string : state "Стан" [ stateTopic="house/hall/smoke/telemetry", transformationPattern="JSONPATH:$.value" ]
+        Type string : status "Статус" [ stateTopic="house/hall/smoke/status" ]
+}
+
+Thing mqtt:topic:mosquitto:keypad "Клавіатура" (mqtt:broker:mosquitto) {
+    Channels:
+        Type string : pin "Введений PIN" [ stateTopic="house/hall/keypad/telemetry", transformationPattern="JSONPATH:$.value" ]
+        Type string : status "Статус" [ stateTopic="house/hall/keypad/status" ]
+}
+
+Thing mqtt:topic:mosquitto:motion_yard "Рух подвір'я" (mqtt:broker:mosquitto) {
+    Channels:
+        Type string : state "Стан" [ stateTopic="house/yard/motion/telemetry", transformationPattern="JSONPATH:$.value" ]
+        Type string : status "Статус" [ stateTopic="house/yard/motion/status" ]
+}
+
+Thing mqtt:topic:mosquitto:siren "Сирена" (mqtt:broker:mosquitto) {
+    Channels:
+        Type switch : command "Команда" [ commandTopic="house/hall/siren/set", stateTopic="house/hall/siren/state", transformationPattern="JSONPATH:$.state", formatBeforePublish="{\"state\":\"%s\"}" ]
+        Type string : status "Статус" [ stateTopic="house/hall/siren/status" ]
+}
+
+Thing mqtt:topic:mosquitto:lock "Замок" (mqtt:broker:mosquitto) {
+    Channels:
+        Type string : command "Команда" [ commandTopic="house/doors/lock/set", stateTopic="house/doors/lock/state", transformationPattern="JSONPATH:$.state", formatBeforePublish="{\"state\":\"%s\"}" ]
+        Type string : status "Статус" [ stateTopic="house/doors/lock/status" ]
+}
+
+Thing mqtt:topic:mosquitto:yard_light "Світло на подвір'ї" (mqtt:broker:mosquitto) {
+    Channels:
+        Type switch : command "Команда" [ commandTopic="house/yard/light/set", stateTopic="house/yard/light/state", transformationPattern="JSONPATH:$.state", formatBeforePublish="{\"state\":\"%s\"}" ]
+        Type string : status "Статус" [ stateTopic="house/yard/light/status" ]
+}
+
+Thing mqtt:topic:mosquitto:security_metrics "Аналітика активності датчиків" (mqtt:broker:mosquitto) {
+    Channels:
+        Type string : raw_json "Сира телеметрія JSON" [ stateTopic="house/security/frequency/telemetry" ]
+        Type string : status "Статус" [ stateTopic="house/security/frequency/status" ]
+}
+
+Thing mqtt:topic:mosquitto:car_tracker "GPS-трекер авто власника" (mqtt:broker:mosquitto) {
+    Channels:
+        Type location : location "Координати авто" [ stateTopic="house/car/gps/telemetry", transformationPattern="JSONPATH:$.location" ]
+        Type number : speed "Швидкість авто" [ stateTopic="house/car/gps/telemetry", transformationPattern="JSONPATH:$.speed_kmh" ]
+        Type string : status "Статус зв'язку (LWT)" [ stateTopic="house/car/gps/status" ]
+}
